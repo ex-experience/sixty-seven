@@ -1,2 +1,1 @@
-// Only a Supabase project URL and PUBLISHABLE key belong here. Never add secret/service_role keys.
-window.CORE67_CONFIG=Object.freeze({url:'',publishableKey:''});
+window.CORE67_CONFIG=Object.freeze({"url":"https://fmdfakgvthdvsmoeqcck.supabase.co","publishableKey":"sb_publishable_oUMjOilSG6POOn4r5CA53Q_EcToZC2p"});
