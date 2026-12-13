@@ -1,1 +1,1 @@
-window.CORE67_CONFIG=Object.freeze({"url":"https://fmdfakgvthdvsmoeqcck.supabase.co","publishableKey":"sb_publishable_oUMjOilSG6POOn4r5CA53Q_EcToZC2p"});
+window.CORE67_CONFIG=Object.freeze({"url":"https://bcxwxpqwnezeotgfrszb.supabase.co","publishableKey":"sb_publishable_wK3nNcZ0rwzDY_MX95BxNA_U73yz1Z-"});
