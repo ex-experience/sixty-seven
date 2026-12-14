@@ -10,10 +10,10 @@ const tables={applications:'partner_applications',salons:'salons',barbers:'barbe
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>Number(v||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' ر.س';
 const date=v=>v?new Intl.DateTimeFormat('ar-SA',{calendar:'gregory',dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Riyadh'}).format(new Date(v)):'—';
-let token=null,owner=null,data={},tab='overview',busy=false,sessionTimer;
+let token=null,owner=null,data={},tab='overview',busy=false,sessionTimer,loadSequence=0;
 function msg(t,err=false){$('message').textContent=t;$('message').classList.toggle('error',err);}
 function status(t,err=false){$('updated').textContent=t;$('updated').classList.toggle('error',err);}
-function clearSession(){token=null;owner=null;data={};clearTimeout(sessionTimer);$('workspace').hidden=true;$('logout').hidden=true;$('gate').hidden=false;$('connection').textContent='غير متصل';$('password').value='';$('recordList').replaceChildren();$('metrics').replaceChildren();$('regions').replaceChildren();$('states').replaceChildren();}
+function clearSession(){loadSequence++;token=null;owner=null;data={};clearTimeout(sessionTimer);$('workspace').hidden=true;$('logout').hidden=true;$('gate').hidden=false;$('connection').textContent='غير متصل';$('password').value='';$('recordList').replaceChildren();$('metrics').replaceChildren();$('regions').replaceChildren();$('states').replaceChildren();}
 const configured=typeof cfg.url==='string'&&/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(cfg.url)&&typeof cfg.publishableKey==='string'&&(cfg.publishableKey.startsWith('sb_publishable_')||cfg.publishableKey.startsWith('eyJ'));
 if(!configured){$('connection').textContent='بانتظار إعداد CORE';msg('هذه واجهة إدارية جاهزة للربط. لا يمكن الدخول أو عرض أي بيانات حتى إنشاء مشروع 67 وتفعيل حساب المالك.');return;}
 const base=cfg.url.replace(/\/$/,'');
@@ -71,7 +71,7 @@ function action(x){
  if(tab==='applications'&&x.status==='pending')return b('status','approved','اعتماد')+b('status','rejected','رفض');
  if(tab==='salons'||tab==='portfolio')return b('approved',String(!x.approved),x.approved?'إلغاء الاعتماد':'اعتماد');
  if(tab==='barbers'||tab==='services')return b('active',String(!x.active),x.active?'إيقاف':'تفعيل');
- if(tab==='bookings'){if(x.status==='pending')return b('status','confirmed','تأكيد')+b('status','cancelled','إلغاء');if(x.status==='confirmed')return b('status','completed','إكمال')+b('status','cancelled','إلغاء');}
+ if(tab==='bookings'){if(x.status==='pending')return b('status','confirmed','تأكيد')+b('status','cancelled','إلغاء');if(x.status==='confirmed')return (new Date(x.starts_at)<=new Date()?b('status','completed','إكمال'):'')+b('status','cancelled','إلغاء');}
  return '';
 }
 function render(){
@@ -84,14 +84,14 @@ function render(){
  }).join('')||'<div class="empty">لا توجد سجلات مطابقة.</div>';
 }
 async function load(){
- status('جاري تحميل البيانات...');
- try{await checkOwner();const results=await Promise.all(Object.entries(tables).map(async([k,t])=>[k,await rows(t)]));data=Object.fromEntries(results);dashboard();render();status('آخر تحديث: '+date(new Date().toISOString()));}
- catch(e){data={};$('metrics').replaceChildren();$('regions').replaceChildren();$('states').replaceChildren();$('recordList').replaceChildren();status('تعذر تحميل البيانات: '+e.message,true);}
+ if(!token)return;const seq=++loadSequence,activeToken=token;status('جاري تحميل البيانات...');
+ try{await checkOwner();const results=await Promise.all(Object.entries(tables).map(async([k,t])=>[k,await rows(t)]));if(seq!==loadSequence||token!==activeToken)return;data=Object.fromEntries(results);dashboard();render();status('آخر تحديث: '+date(new Date().toISOString()));}
+ catch(e){if(seq!==loadSequence||token!==activeToken)return;data={};$('metrics').replaceChildren();$('regions').replaceChildren();$('states').replaceChildren();$('recordList').replaceChildren();status('تعذر تحميل البيانات: '+e.message,true);}
 }
-$('refresh').onclick=load;
+$('refresh').onclick=()=>{if(!busy)load();};
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));$('search').value='';$('filterState').replaceChildren(new Option('كل الحالات',''));const opts=tab==='applications'?['pending','approved','rejected']:tab==='bookings'?['pending','confirmed','completed','cancelled']:['salons','barbers','services','portfolio'].includes(tab)?['true','false']:[];opts.forEach(k=>$('filterState').append(new Option(states[k],k)));render();});
 $('search').oninput=render;$('filterState').onchange=render;
-$('recordList').onclick=async e=>{const b=e.target.closest('button[data-id]');if(!b||busy)return;if(!confirm('تأكيد تعديل حالة السجل؟'))return;busy=true;b.disabled=true;try{await checkOwner();let val=b.dataset.value;if(val==='true'||val==='false')val=val==='true';const changed=await request('/rest/v1/'+tables[tab]+'?id=eq.'+encodeURIComponent(b.dataset.id),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({[b.dataset.field]:val})});if(!changed?.length)throw Error('لم يتم تعديل السجل');await load();}catch(err){status(err.message,true);}finally{busy=false;b.disabled=false;}};
+$('recordList').onclick=async e=>{const b=e.target.closest('button[data-id]');if(!b||busy)return;if(!confirm('تأكيد تعديل حالة السجل؟'))return;const targetTable=tables[tab],activeToken=token;busy=true;b.disabled=true;try{await checkOwner();if(!token||token!==activeToken)throw Error('انتهت الجلسة.');let val=b.dataset.value;if(val==='true'||val==='false')val=val==='true';const changed=await request('/rest/v1/'+targetTable+'?id=eq.'+encodeURIComponent(b.dataset.id),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({[b.dataset.field]:val})});if(!changed?.length)throw Error('لم يتم تعديل السجل');if(token===activeToken)await load();}catch(err){if(token===activeToken)status(err.message,true);}finally{busy=false;b.disabled=false;}};
 function csvCell(x){let s=String(x??'');if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';}
 $('export').onclick=()=>{const list=data.bookings||[];const cells=[['id','salon_id','barber_id','service_id','starts_at','price','status','commission'],...list.map(x=>[x.id,x.salon_id,x.barber_id,x.service_id,x.starts_at,x.price,x.status,x.commission])];const url=URL.createObjectURL(new Blob(['\uFEFF'+cells.map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='67-bookings.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 })();
